@@ -3,9 +3,13 @@
     IMPORT MODULES / SUBWORKFLOWS / FUNCTIONS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
-include { paramsSummaryMap       } from 'plugin/nf-schema'
 include { softwareVersionsToYAML } from '../subworkflows/nf-core/utils_nfcore_pipeline'
-include { methodsDescriptionText } from '../subworkflows/local/utils_nfcore_tracklift_pipeline'
+include { GNU_SORT  } from '../modules/nf-core/gnu/sort'
+include { TABIX_BGZIP  } from '../modules/nf-core/tabix/bgzip'
+include { UCSC_BEDGRAPHTOBIGWIG  } from '../modules/nf-core/ucsc/bedgraphtobigwig'
+include { UCSC_LIFTOVER  } from '../modules/nf-core/ucsc/liftover'
+include { UCSC_BEDREMOVEOVERLAP  } from '../modules/local/ucsc/bedremoveoverlap'
+include { UCSC_BIGWIGTOBEDGRAPH  } from '../modules/local/ucsc/bigwigtobedgraph'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -17,43 +21,20 @@ workflow TRACKLIFT {
 
     take:
     ch_samplesheet // channel: samplesheet read in from --input
+    chain_ch = Channel.fromPath(params.chain)
+    sizes_ch = Channel.fromPath(params.sizes)
+    
     main:
-
-    ch_versions = channel.empty()
-
-    //
-    // Collate and save software versions
-    //
-    def topic_versions = Channel.topic("versions")
-        .distinct()
-        .branch { entry ->
-            versions_file: entry instanceof Path
-            versions_tuple: true
-        }
-
-    def topic_versions_string = topic_versions.versions_tuple
-        .map { process, tool, version ->
-            [ process[process.lastIndexOf(':')+1..-1], "  ${tool}: ${version}" ]
-        }
-        .groupTuple(by:0)
-        .map { process, tool_versions ->
-            tool_versions.unique().sort()
-            "${process}:\n${tool_versions.join('\n')}"
-        }
-
-    softwareVersionsToYAML(ch_versions.mix(topic_versions.versions_file))
-        .mix(topic_versions_string)
-        .collectFile(
-            storeDir: "${params.outdir}/pipeline_info",
-            name:  'tracklift_software_'  + 'versions.yml',
-            sort: true,
-            newLine: true
-        ).set { ch_collated_versions }
-
-
+    
+    UCSC_BIGWIGTOBEDGRAPH(ch_samplesheet)
+    UCSC_LIFTOVER(UCSC_BIGWIGTOBEDGRAPH.out.bedgraph, chain_ch)
+    GNU_SORT(UCSC_LIFTOVER.out.lifted.map({meta, bed -> tuple(meta, bed, "sorted.bedGraph")}))
+    UCSC_BEDREMOVEOVERLAP(GNU_SORT.out.sorted.map({meta, bed -> tuple(meta, bed, "overlaps_removed.bedGraph")}))
+    UCSC_BEDGRAPHTOBIGWIG(UCSC_BEDREMOVEOVERLAP.out.removed, sizes_ch)
+    
     emit:
-    versions       = ch_versions                 // channel: [ path(versions.yml) ]
-
+    bigwig = UCSC_BEDGRAPHTOBIGWIG.out.bigwig
+    
 }
 
 /*

@@ -21,16 +21,16 @@ workflow TRACKLIFT {
 
     take:
     ch_samplesheet // channel: samplesheet read in from --input
-    chain_ch = Channel.fromPath(params.chain)
-    sizes_ch = Channel.fromPath(params.sizes)
+    chain
+    sizes
     
     main:
     
     UCSC_BIGWIGTOBEDGRAPH(ch_samplesheet)
-    UCSC_LIFTOVER(UCSC_BIGWIGTOBEDGRAPH.out.bedgraph, chain_ch)
+    UCSC_LIFTOVER(UCSC_BIGWIGTOBEDGRAPH.out.bedgraph, chain)
     GNU_SORT(UCSC_LIFTOVER.out.lifted.map({meta, bed -> tuple(meta, bed, "sorted.bedGraph")}))
     UCSC_BEDREMOVEOVERLAP(GNU_SORT.out.sorted.map({meta, bed -> tuple(meta, bed, "overlaps_removed.bedGraph")}))
-    UCSC_BEDGRAPHTOBIGWIG(UCSC_BEDREMOVEOVERLAP.out.removed, sizes_ch)
+    UCSC_BEDGRAPHTOBIGWIG(UCSC_BEDREMOVEOVERLAP.out.removed, sizes)
     
     emit:
     bigwig = UCSC_BEDGRAPHTOBIGWIG.out.bigwig
